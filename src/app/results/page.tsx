@@ -671,7 +671,8 @@ export default function ResultsPage() {
         ) : null}
 
         <p className="text-[10px] text-bench-muted/40 text-center mt-8 mb-4">
-          All data is anonymous. Only GPU model, benchmark throughput, browser, and OS are stored. No personal data.
+          Stored rows include device/benchmark metadata (GPU, browser/OS, screen size, scores, timestamp, random row UUID). No account, name, email, or source IP is attached; see the{" "}
+          <a href="/privacy" className="underline hover:text-bench-accent">privacy policy</a>.
         </p>
 
         <CompanionProjects />

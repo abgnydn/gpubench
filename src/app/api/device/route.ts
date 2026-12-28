@@ -169,10 +169,8 @@ export async function GET(request: Request) {
     response.headers.set("Access-Control-Allow-Origin", "*");
     return response;
   } catch (err) {
-    // Previously this catch silently returned the aggregate-shape empty
-    // payload for BOTH branches, which masked schema/connection failures as
-    // "no data." Log loudly, return a 500, and match the shape of whichever
-    // branch was requested so clients don't crash on `json.rows`/`json.recent`.
+    // List/aggregate reads fail truthfully: HTTP 503 with { error } and
+    // no-store. Clients check res.ok/json.error (never a fake 200 empty).
     console.error("Device GET error:", err);
     const error = NextResponse.json({ error: "Results unavailable" }, { status: 503 });
     error.headers.set("Cache-Control", "no-store");

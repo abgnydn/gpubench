@@ -111,5 +111,10 @@ describe("ResultsPage distinguishes empty data from API failure", () => {
     await tick(6);
     expect(container.textContent ?? "").toContain("No results found");
     expect(container.textContent ?? "").not.toMatch(/unavailable|could not load|failed to load/i);
+    const footerText = container.textContent ?? "";
+    expect(footerText).not.toMatch(/All data is anonymous/i);
+    expect(footerText).not.toMatch(/No personal data/i);
+    expect(footerText).toMatch(/No account, name, email, or source IP is attached/i);
+    expect(footerText).toMatch(/random row UUID/i);
   });
 });

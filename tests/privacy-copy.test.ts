@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -57,6 +59,20 @@ describe("privacy copy matches stored telemetry", () => {
     expect(text).toMatch(/identifying when combined/i);
     expect(text).toMatch(/random (row )?UUID/i);
     expect(text).not.toMatch(/No data is hidden.*never/i);
+  });
+
+  it("README and transformer consent avoid absolute privacy/provider claims", () => {
+    const readme = readFileSync(resolve(process.cwd(), "README.md"), "utf8");
+    const transformer = readFileSync(resolve(process.cwd(), "src/app/transformer/page.tsx"), "utf8");
+    for (const [name, text] of [["README", readme], ["transformer", transformer]] as const) {
+      expect({ name, match: /anonymous/i.test(text) }).toEqual({ name, match: false });
+      expect({ name, match: /no personal data/i.test(text) }).toEqual({ name, match: false });
+      expect({ name, match: /no IP logging/i.test(text) }).toEqual({ name, match: false });
+    }
+    expect(readme).toMatch(/no account, name, email, or source IP/i);
+    expect(readme).toMatch(/not verified by app source/i);
+    expect(transformer).toMatch(/no\s+account, name, email, or source IP/i);
+    expect(transformer).toMatch(/not verified by app source/i);
   });
 
   it("home consent discloses public submission, stored device fields, transient IP rate limit", async () => {
