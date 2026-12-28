@@ -5,6 +5,9 @@ import { LINKS } from "@/lib/constants";
 import { ShareButtons } from "@/components/share-buttons";
 import { TabSwitcher } from "@/components/tab-switcher";
 import { CompanionProjects } from "@/components/companion-projects";
+import { BENCH_PROTOCOL_VERSION } from "@/lib/benchmark-runner";
+import { protocolBadge } from "@/lib/protocol-labels";
+import { COMPUTE_CSV_HEADER, computeCsvRows } from "@/lib/results-csv";
 
 type SortDir = "asc" | "desc";
 type Tab = "compute" | "transformer" | "demos";
@@ -14,6 +17,7 @@ interface ComputeRow {
   gpu_vendor: string;
   gpu_arch: string;
   score: number;
+  bench_version?: number | null;
   rastrigin_gps: number | null;
   nbody_gps: number | null;
   acrobot_gps: number | null;
@@ -243,12 +247,8 @@ export default function ResultsPage() {
 
   const csvExport = () => {
     if (tab === "compute") {
-      const header = "GPU,Vendor,Score,Rastrigin,N-Body,Acrobot,MountainCar,CartPole,MonteCarlo,Browser,OS,Mobile,Timestamp";
-      const rows = filteredCompute.map((r) =>
-        [r.gpu_name, r.gpu_vendor, r.score, r.rastrigin_gps, r.nbody_gps, r.acrobot_gps, r.mountaincar_gps, r.cartpole_gps, r.montecarlo_gps, shortBrowser(r.browser), r.os, r.is_mobile, r.created_at]
-          .map((v) => `"${v ?? ""}"`)
-          .join(","),
-      );
+      const header = COMPUTE_CSV_HEADER;
+      const rows = computeCsvRows(filteredCompute, shortBrowser);
       const blob = new Blob([header + "\n" + rows.join("\n")], { type: "text/csv" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -390,6 +390,18 @@ export default function ResultsPage() {
         </div>
 
         {/* Table */}
+        {tab === "compute" && (
+          <p className="text-[11px] text-bench-muted/70 mb-3">
+            Each run shows its benchmark protocol version. Results from different protocol versions are not directly comparable.{" "}
+            <a
+              href="/why#benchmark-protocol"
+              className="text-bench-accent hover:underline"
+              aria-label="About benchmark protocol versions and comparability"
+            >
+              How protocol versions differ
+            </a>
+          </p>
+        )}
         {loading ? (
           <div className="card text-center py-16 text-bench-muted">Loading results...</div>
         ) : tab === "compute" ? (
@@ -400,6 +412,7 @@ export default function ResultsPage() {
                   <tr>
                     <SortHeader label="GPU" field="gpu_name" currentSort={sortField} currentDir={sortDir} onSort={handleSort} />
                     <SortHeader label="Vendor" field="gpu_vendor" currentSort={sortField} currentDir={sortDir} onSort={handleSort} />
+                    <th className="px-2 py-2 text-left text-[10px] uppercase tracking-wider text-bench-muted" title="Benchmark protocol version">Protocol</th>
                     <SortHeader label="Score" field="score" currentSort={sortField} currentDir={sortDir} onSort={handleSort} />
                     <SortHeader label="Rastrigin" field="rastrigin_gps" currentSort={sortField} currentDir={sortDir} onSort={handleSort} />
                     <SortHeader label="N-Body" field="nbody_gps" currentSort={sortField} currentDir={sortDir} onSort={handleSort} />
@@ -423,6 +436,20 @@ export default function ResultsPage() {
                         {r.is_mobile && <span className="ml-1 text-[9px] px-1 py-0.5 rounded bg-bench-accent/10 text-bench-accent">mobile</span>}
                       </td>
                       <td className="px-2 py-1.5 text-bench-muted">{r.gpu_vendor}</td>
+                      <td className="px-2 py-1.5">
+                        {(() => {
+                          const badge = protocolBadge(r.bench_version, BENCH_PROTOCOL_VERSION);
+                          return (
+                            <span
+                              className={`text-[9px] px-1.5 py-0.5 rounded ${badge.current ? "bg-bench-green/10 text-bench-green" : badge.known ? "bg-bench-yellow/10 text-bench-yellow" : "bg-bench-border/30 text-bench-muted"}`}
+                              title={badge.ariaLabel}
+                              aria-label={badge.ariaLabel}
+                            >
+                              {badge.text}
+                            </span>
+                          );
+                        })()}
+                      </td>
                       <td className="px-2 py-1.5 text-bench-accent font-bold tabular-nums">{Math.round(r.score)}</td>
                       <td className="px-2 py-1.5 tabular-nums text-bench-muted">{fmtNum(r.rastrigin_gps)}</td>
                       <td className="px-2 py-1.5 tabular-nums text-bench-muted">{fmtNum(r.nbody_gps)}</td>
@@ -436,7 +463,7 @@ export default function ResultsPage() {
                     </tr>
                   ))}
                   {filteredCompute.length === 0 && (
-                    <tr><td colSpan={11} className="px-4 py-8 text-center text-bench-muted">No results found</td></tr>
+                    <tr><td colSpan={12} className="px-4 py-8 text-center text-bench-muted">No results found</td></tr>
                   )}
                 </tbody>
               </table>

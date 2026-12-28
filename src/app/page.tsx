@@ -198,7 +198,6 @@ export default function HomePage() {
   // Auto-submit results when all benchmarks complete
   useEffect(() => {
     if (!allDone || submitted || completedResults.length === 0 || !gpuInfo?.supported) return;
-    setSubmitted(true);
 
     const find = (name: string) => completedResults.find((r) => r.name === name);
     const rastrigin = find("Rastrigin");
@@ -208,10 +207,13 @@ export default function HomePage() {
     const cartpole = find("CartPole-v1");
     const montecarlo = find("Monte Carlo Pi");
 
+    const validResults = completedResults.filter((r) => r.valid !== false && typeof r.throughput === "number" && (r.throughput as number) > 0);
+    if (validResults.length === 0) return; // inconclusive run: do not submit corrupted score
+    setSubmitted(true);
     const geoMean = Math.round(
       Math.pow(
-        completedResults.reduce((acc, r) => acc * Math.max(r.throughput, 1), 1),
-        1 / completedResults.length
+        validResults.reduce((acc, r) => acc * (r.throughput as number), 1),
+        1 / validResults.length
       )
     );
 

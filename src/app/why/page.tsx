@@ -233,6 +233,27 @@ export default function WhyPage() {
           </div>
         </section>
 
+        <section id="benchmark-protocol" className="py-16 border-t border-bench-border/50">
+          <h2 className="text-2xl font-bold mb-4">Benchmark protocol versions</h2>
+          <div className="space-y-4 text-sm text-bench-muted leading-relaxed">
+            <p>
+              Every public run carries its benchmark protocol version. <strong className="text-bench-text">v2 (current)</strong>{" "}
+              adds batched timing (8 dispatches per command buffer) and requests a high-performance GPU adapter;{" "}
+              <strong className="text-bench-text">v1 (legacy)</strong> predates both, so its throughput numbers include
+              different submit and adapter conditions.
+            </p>
+            <p>
+              For that reason v1 and v2 results are not directly comparable, and aggregate medians/rankings should not mix
+              them. Historical rows stay in the public table with their version label &mdash; they are not deleted or rewritten.
+            </p>
+            <p>
+              Protocol version and aggregation coverage are also exposed by the data API under{" "}
+              <code className="text-bench-text">aggregatedProtocols</code>, <code className="text-bench-text">currentProtocolVersion</code>,
+              and a per-row <code className="text-bench-text">bench_version</code> field.
+            </p>
+          </div>
+        </section>
+
         {/* CTA */}
         <section className="py-20 text-center">
           <h2 className="text-2xl font-bold mb-4">See it for yourself</h2>

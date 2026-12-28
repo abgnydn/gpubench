@@ -4,8 +4,10 @@ import { ShareButtons } from "./share-buttons";
 
 interface BenchmarkResult {
   name: string;
-  throughput: number;
+  throughput: number | null;
   meanTime: number;
+  valid?: boolean;
+  invalidReason?: string;
 }
 
 interface ResultsSummaryProps {
@@ -42,11 +44,12 @@ function formatShareText(
 ): string {
   const gpu = cleanGpuName(gpuName);
   // Highest-throughput benchmark as the single "flex" number people can read
-  const peak = results.reduce<BenchmarkResult | null>(
-    (best, r) => (!best || r.throughput > best.throughput ? r : best),
+  const validResults = results.filter((r) => r.valid !== false && typeof r.throughput === "number" && (r.throughput as number) > 0);
+  const peak = validResults.reduce<BenchmarkResult | null>(
+    (best, r) => (!best || (r.throughput as number) > ((best.throughput as number) ?? 0) ? r : best),
     null,
   );
-  const peakLine = peak
+  const peakLine = peak && peak.throughput != null
     ? `Fastest test: ${peak.throughput.toLocaleString()} runs/sec on ${peak.name}`
     : "";
 
@@ -70,16 +73,18 @@ function formatShareText(
 export function ResultsSummary({ results, gpuName }: ResultsSummaryProps) {
   if (results.length === 0) return null;
 
-  const geoMean = Math.round(
+  const validResults = results.filter((r) => r.valid !== false && typeof r.throughput === "number" && (r.throughput as number) > 0);
+  const geoMean = validResults.length ? Math.round(
     Math.pow(
-      results.reduce((acc, r) => acc * Math.max(r.throughput, 1), 1),
-      1 / results.length
+      validResults.reduce((acc, r) => acc * (r.throughput as number), 1),
+      1 / validResults.length
     )
-  );
+  ) : 0;
 
+  const inconclusive = validResults.length === 0;
   const grade = getGrade(geoMean);
 
-  const shareText = formatShareText(gpuName ?? "", geoMean, grade, results);
+  const shareText = inconclusive ? "" : formatShareText(gpuName ?? "", geoMean, grade, results);
 
   return (
     <div className="card border-bench-accent/20 overflow-hidden relative">
@@ -89,37 +94,51 @@ export function ResultsSummary({ results, gpuName }: ResultsSummaryProps) {
       <div className="relative text-center">
         <p className="text-xs text-bench-muted uppercase tracking-widest mb-3">Your GPU Score</p>
 
-        <div className={`text-6xl font-extrabold bg-gradient-to-r ${grade.gradient} bg-clip-text text-transparent mb-2`}>
-          {geoMean.toLocaleString()}
-        </div>
+        {inconclusive ? (
+          <div className="text-4xl font-extrabold text-bench-muted mb-2">Inconclusive</div>
+        ) : (
+          <div className={`text-6xl font-extrabold bg-gradient-to-r ${grade.gradient} bg-clip-text text-transparent mb-2`}>
+            {geoMean.toLocaleString()}
+          </div>
+        )}
 
-        <div className="flex items-center justify-center gap-3 mb-8">
-          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium ${grade.color} bg-current/10 border border-current/20`}>
-            <span className={`w-1.5 h-1.5 rounded-full bg-current`} />
-            {grade.label}
-          </span>
-          <span className="text-xs text-bench-muted">{grade.percentile}</span>
-        </div>
+        {inconclusive ? (
+          <p className="text-xs text-bench-muted mb-8">
+            No valid benchmark result — not submitted. See per-workload reasons below.
+          </p>
+        ) : (
+          <div className="flex items-center justify-center gap-3 mb-8">
+            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium ${grade.color} bg-current/10 border border-current/20`}>
+              <span className={`w-1.5 h-1.5 rounded-full bg-current`} />
+              {grade.label}
+            </span>
+            <span className="text-xs text-bench-muted">
+              {grade.percentile}{validResults.length < results.length ? ` · ${validResults.length}/${results.length} valid workloads` : ""}
+            </span>
+          </div>
+        )}
 
         <div className="grid grid-cols-3 gap-3 mb-8">
           {results.map((r) => (
             <div key={r.name} className="bg-bench-bg/50 rounded-lg p-4 border border-bench-border/30">
               <div className="text-[11px] text-bench-muted/60 mb-2 truncate">{r.name}</div>
               <div className="text-xl font-bold text-bench-text">
-                {r.throughput.toLocaleString()}
+                {r.throughput != null ? r.throughput.toLocaleString() : "—"}
               </div>
-              <div className="text-[10px] text-bench-muted/50 mt-0.5">gen/s</div>
+              <div className="text-[10px] text-bench-muted/50 mt-0.5">{r.throughput != null ? "gen/s" : (r.invalidReason ?? "inconclusive")}</div>
             </div>
           ))}
         </div>
 
-        <div className="flex justify-center">
-          <ShareButtons
-            text={shareText}
-            url="https://gpubench.dev"
-            title={`WebGPU Bench Score: ${geoMean.toLocaleString()}`}
-          />
-        </div>
+        {!inconclusive && (
+          <div className="flex justify-center">
+            <ShareButtons
+              text={shareText}
+              url="https://gpubench.dev"
+              title={`WebGPU Bench Score: ${geoMean.toLocaleString()}`}
+            />
+          </div>
+        )}
 
         <p className="text-[10px] text-bench-muted/40 mt-6">
           Powered by WebGPU Bench &mdash; all computation ran locally on your GPU
