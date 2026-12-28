@@ -113,6 +113,7 @@ export default function HomePage() {
     | { status: "uncertain"; message: string }
   >({ status: "idle" });
   const runIdRef = useRef(0);
+  const attemptedRunRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const [benchStates, setBenchStates] = useState<Record<string, BenchState>>(idleStates);
 
@@ -142,6 +143,7 @@ export default function HomePage() {
     // New run generation: resets submission status and makes any still-pending
     // response from a previous run stale (ignored when it resolves).
     runIdRef.current += 1;
+    attemptedRunRef.current = null;
     setSubmission({ status: "idle" });
 
     // Reset ALL benchmarks (a hand-written literal here once omitted cartpole,
@@ -228,6 +230,10 @@ export default function HomePage() {
     const validResults = completedResults.filter((r) => r.valid !== false && typeof r.throughput === "number" && (r.throughput as number) > 0);
     if (validResults.length === 0) return; // inconclusive run: do not submit corrupted score
     const attemptRunId = runIdRef.current;
+    // Synchronous per-run guard: prevents double effect invocation (e.g. React
+    // StrictMode) from issuing a second POST before state re-renders.
+    if (attemptedRunRef.current === attemptRunId) return;
+    attemptedRunRef.current = attemptRunId;
     setSubmission({ status: "pending" });
     const geoMean = Math.round(
       Math.pow(
@@ -311,12 +317,13 @@ export default function HomePage() {
       } else if (outcome.status === "rejected") {
         setSubmission({
           status: "rejected",
-          message: `Submission rejected (HTTP ${outcome.httpStatus}${outcome.error ? `: ${outcome.error}` : ""}). Local results kept; not retried automatically.`,
+          message: `Submission rejected (HTTP ${outcome.httpStatus}: ${outcome.error}). Local results kept; not retried automatically.`,
         });
       } else {
+        const statusNote = outcome.httpStatus ? ` (HTTP ${outcome.httpStatus})` : "";
         setSubmission({
           status: "uncertain",
-          message: "Submission outcome uncertain — delivery not confirmed. Local results kept; no automatic retry to avoid duplicate rows.",
+          message: `Submission outcome uncertain${statusNote} — delivery not confirmed. Local results kept; no automatic retry to avoid duplicate rows.`,
         });
       }
     })();

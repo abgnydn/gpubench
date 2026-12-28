@@ -16,7 +16,10 @@ vi.mock("@/components/benchmark-card", async () => {
       }),
   };
 });
-vi.mock("@/components/gpu-info-card", () => ({ GpuInfoCard: () => null }));
+vi.mock("@/components/gpu-info-card", async () => {
+  const React = await import("react");
+  return { GpuInfoCard: (p: { info: unknown; loading: boolean }) => React.createElement("div", { "data-testid": "gpu-info", "data-loading": String(p.loading), "data-supported": String((p.info as { supported?: boolean } | null)?.supported) }) };
+});
 vi.mock("@/components/results-summary", async () => {
   const React = await import("react");
   return { ResultsSummary: (p: { results: unknown[]; gpuName?: string }) => React.createElement("div", { "data-testid": "results-summary", "data-count": String(p.results?.length ?? 0), "data-gpu": p.gpuName ?? "" }) };
@@ -154,6 +157,101 @@ describe("submission lifecycle (HomePage)", () => {
     resolveFetch(new Response(JSON.stringify({ ok: true, id: "x" }), { status: 200, headers: { "Content-Type": "application/json" } }));
     await tick(4);
     expect(container.querySelector('[data-testid="submission-status"]')?.textContent ?? "").toMatch(/saved/i);
+  });
+
+  it("502/504 gateway errors after possible committed write are uncertain with status, no retry", async () => {
+    for (const code of [502, 504]) {
+      const calls = await renderAndRun((async () => new Response("<html>Bad Gateway</html>", { status: code, headers: { "Content-Type": "text/html" } })) as unknown as typeof fetch);
+      await tick(5);
+      const text = container.querySelector('[data-testid="submission-status"]')?.textContent ?? "";
+      expect(text).toMatch(/uncertain/i);
+      expect(text).toContain(`HTTP ${code}`);
+      expect(text).not.toMatch(/rejected/i);
+      expect(calls).toHaveLength(1);
+      expect(container.querySelector('[data-testid="results-summary"]')?.getAttribute("data-count")).toBe("6");
+      // new test iteration needs fresh component
+      await act(async () => { root.unmount(); });
+      container.remove();
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+    }
+  });
+
+  it("unexpected 4xx/408/500/redirect/400-nonJSON are uncertain; exact 400 JSON is rejected", async () => {
+    // 408 and 500 and 403
+    for (const code of [408, 403, 500]) {
+      const calls = await renderAndRun((async () => new Response("gateway", { status: code })) as unknown as typeof fetch);
+      await tick(4);
+      const text = container.querySelector('[data-testid="submission-status"]')?.textContent ?? "";
+      expect(text).toMatch(/uncertain/i);
+      expect(text).toContain(`HTTP ${code}`);
+      expect(calls).toHaveLength(1);
+      await act(async () => { root.unmount(); });
+      container.remove();
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+    }
+    // 400 non-JSON: not provably route contract -> uncertain
+    {
+      const calls = await renderAndRun((async () => new Response("bad gateway", { status: 400 })) as unknown as typeof fetch);
+      await tick(4);
+      expect(container.querySelector('[data-testid="submission-status"]')?.textContent ?? "").toMatch(/uncertain/i);
+      expect(calls).toHaveLength(1);
+      await act(async () => { root.unmount(); });
+      container.remove();
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+    }
+    // 400 + {error} route contract => rejected
+    {
+      const calls = await renderAndRun((async () => new Response(JSON.stringify({ error: "Invalid submission" }), { status: 400, headers: { "Content-Type": "application/json" } })) as unknown as typeof fetch);
+      await tick(4);
+      const text = container.querySelector('[data-testid="submission-status"]')?.textContent ?? "";
+      expect(text).toMatch(/rejected/i);
+      expect(text).toContain("HTTP 400");
+      expect(text).toContain("Invalid submission");
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  it("StrictMode double-effect does not issue duplicate POST", async () => {
+    // Ensure even a second strict-mode dynamic import of the real gpu-detect
+    // module reports a supported adapter (guard behavior is what's under test).
+    Object.defineProperty(navigator, "gpu", {
+      configurable: true,
+      value: {
+        requestAdapter: async () => ({
+          info: { device: "Test GPU", vendor: "test", architecture: "arch" },
+          features: new Set(["a"]),
+          requestDevice: async () => ({
+            limits: { maxBufferSize: 1024, maxComputeWorkgroupSizeX: 256, maxComputeWorkgroupSizeY: 256, maxComputeWorkgroupSizeZ: 64, maxComputeInvocationsPerWorkgroup: 256 },
+            destroy() {},
+          }),
+        }),
+      },
+    });
+    const calls: string[] = [];
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    }) as typeof fetch;
+    await act(async () => { root.render(React.createElement(React.StrictMode, null, React.createElement(HomePage))); });
+    const getButton = () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("Run All Benchmarks"));
+    for (let i = 0; i < 40; i++) {
+      const b = getButton();
+      if (b && !b.disabled) break;
+      await tick(1);
+    }
+    const button = getButton();
+    expect(button?.disabled).toBe(false);
+    await act(async () => { button!.click(); });
+    await waitFor(() => calls.length >= 1, "submission fetch");
+    await tick(8);
+    expect(calls).toHaveLength(1);
+    delete (navigator as unknown as Record<string, unknown>)["gpu"];
   });
 
   it("ignores stale response from a previous run after Run Again", async () => {
