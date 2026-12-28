@@ -129,6 +129,9 @@ export default function ResultsPage() {
   const [demoTotal, setDemoTotal] = useState(0);
   const [demoPage, setDemoPage] = useState(1);
   const [demoPages, setDemoPages] = useState(1);
+  const [computeError, setComputeError] = useState(false);
+  const [transformerError, setTransformerError] = useState(false);
+  const [demoError, setDemoError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [sortField, setSortField] = useState("created_at");
@@ -140,10 +143,16 @@ export default function ResultsPage() {
       const d = dir ?? sortDir;
       const res = await fetch(`/api/results?all=true&page=${page}&sort=${s}&dir=${d}`);
       const json = await res.json();
+      if (!res.ok || json?.error) throw new Error(json?.error ?? "unavailable");
       setComputeRows(json.rows ?? []);
       setComputeTotal(json.total ?? 0);
       setComputePages(json.totalPages ?? 1);
-    } catch { /* */ }
+      setComputeError(false);
+    } catch {
+      // Keep previously loaded rows/total; surface unavailable state instead of
+      // pretending the dataset is empty.
+      setComputeError(true);
+    }
   }, [sortField, sortDir]);
 
   const fetchTransformer = useCallback(async (page: number, sort?: string, dir?: string) => {
@@ -152,10 +161,14 @@ export default function ResultsPage() {
       const d = dir ?? sortDir;
       const res = await fetch(`/api/transformer-results?all=true&page=${page}&sort=${s}&dir=${d}`);
       const json = await res.json();
+      if (!res.ok || json?.error) throw new Error(json?.error ?? "unavailable");
       setTransformerRows(json.rows ?? []);
       setTransformerTotal(json.total ?? 0);
       setTransformerPages(json.totalPages ?? 1);
-    } catch { /* */ }
+      setTransformerError(false);
+    } catch {
+      setTransformerError(true);
+    }
   }, [sortField, sortDir]);
 
   const fetchDemos = useCallback(async (page: number, sort?: string, dir?: string) => {
@@ -166,10 +179,14 @@ export default function ResultsPage() {
       // was retired) so the table reflects only live workloads.
       const res = await fetch(`/api/device?all=true&filter=p2p&page=${page}&sort=${s}&dir=${d}`);
       const json = await res.json();
+      if (!res.ok || json?.error) throw new Error(json?.error ?? "unavailable");
       setDemoRows(json.rows ?? []);
       setDemoTotal(json.total ?? 0);
       setDemoPages(json.totalPages ?? 1);
-    } catch { /* */ }
+      setDemoError(false);
+    } catch {
+      setDemoError(true);
+    }
   }, [sortField, sortDir]);
 
   useEffect(() => {
@@ -243,6 +260,14 @@ export default function ResultsPage() {
   const handleDemoPage = (p: number) => {
     setDemoPage(p);
     fetchDemos(p);
+  };
+
+  const activeError = tab === "compute" ? computeError : tab === "transformer" ? transformerError : demoError;
+  const hasLoadedRows = tab === "compute" ? computeRows.length > 0 : tab === "transformer" ? transformerRows.length > 0 : demoRows.length > 0;
+  const retryActive = () => {
+    if (tab === "compute") void fetchCompute(computePage);
+    else if (tab === "transformer") void fetchTransformer(transformerPage);
+    else void fetchDemos(demoPage);
   };
 
   const csvExport = () => {
@@ -389,6 +414,22 @@ export default function ResultsPage() {
           />
         </div>
 
+        {!loading && activeError && (
+          <div
+            role="alert"
+            data-testid="results-unavailable"
+            className="mb-3 rounded-md border border-bench-red/30 bg-bench-red/10 px-3 py-2 text-xs text-bench-red flex items-center justify-between gap-3"
+          >
+            <span>
+              Results unavailable right now.{hasLoadedRows ? " Showing last loaded results." : ""}{" "}
+              <a href="/privacy" className="underline">Privacy</a>
+            </span>
+            <button type="button" onClick={retryActive} className="btn-secondary text-xs py-1 px-2">
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Table */}
         {tab === "compute" && (
           <p className="text-[11px] text-bench-muted/70 mb-3">
@@ -462,7 +503,7 @@ export default function ResultsPage() {
                       <td className="px-2 py-1.5 text-bench-muted/40 tabular-nums text-[10px]">{timeAgo(r.created_at)}</td>
                     </tr>
                   ))}
-                  {filteredCompute.length === 0 && (
+                  {filteredCompute.length === 0 && !computeError && (
                     <tr><td colSpan={12} className="px-4 py-8 text-center text-bench-muted">No results found</td></tr>
                   )}
                 </tbody>
@@ -534,7 +575,7 @@ export default function ResultsPage() {
                       <td className="px-2 py-1.5 text-bench-muted/40 tabular-nums text-[10px]">{timeAgo(r.created_at)}</td>
                     </tr>
                   ))}
-                  {filteredTransformer.length === 0 && (
+                  {filteredTransformer.length === 0 && !transformerError && (
                     <tr><td colSpan={12} className="px-4 py-8 text-center text-bench-muted">No results found</td></tr>
                   )}
                 </tbody>

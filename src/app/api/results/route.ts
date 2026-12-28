@@ -335,11 +335,11 @@ export async function GET(request: Request) {
     return jsonResponse(summary);
   } catch (err) {
     console.error("[api/results] GET failed:", err);
-    const recentOnly = new URL(request.url).searchParams.get("recent") === "1";
-    if (recentOnly) {
-      // New feed endpoint: do not fabricate total:0 (would overwrite a real count).
-      return NextResponse.json({ recent: [] });
-    }
-    return NextResponse.json({ total: 0, averages: {}, topGpus: [], recent: [] });
+    // Truthful failure: never return HTTP 200 with fake empty/total:0 data
+    // (that would look like "no runs" during a D1 quota/connection outage).
+    const error = NextResponse.json({ error: "Results unavailable" }, { status: 503 });
+    error.headers.set("Cache-Control", "no-store");
+    error.headers.set("Access-Control-Allow-Origin", "*");
+    return error;
   }
 }

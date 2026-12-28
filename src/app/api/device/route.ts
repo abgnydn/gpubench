@@ -174,16 +174,10 @@ export async function GET(request: Request) {
     // "no data." Log loudly, return a 500, and match the shape of whichever
     // branch was requested so clients don't crash on `json.rows`/`json.recent`.
     console.error("Device GET error:", err);
-    if (all) {
-      return NextResponse.json(
-        { total: 0, page: 1, totalPages: 0, rows: [], error: "Failed" },
-        { status: 500 },
-      );
-    }
-    return NextResponse.json(
-      { total: 0, devices: 0, workloads: [], recent: [], error: "Failed" },
-      { status: 500 },
-    );
+    const error = NextResponse.json({ error: "Results unavailable" }, { status: 503 });
+    error.headers.set("Cache-Control", "no-store");
+    error.headers.set("Access-Control-Allow-Origin", "*");
+    return error;
   }
 }
 

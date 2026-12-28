@@ -187,15 +187,10 @@ export async function GET(request: Request) {
     return response;
   } catch (err) {
     console.error("[api/transformer-results] GET failed:", err);
-    const fallback = NextResponse.json({
-      total: 0,
-      topGpus: [],
-      vendors: [],
-      mobile: { runs: 0, avgTokensPerSec: 0, peakTokensPerSec: 0 },
-      browsers: {},
-    });
-    fallback.headers.set("Access-Control-Allow-Origin", "*");
-    return fallback;
+    const error = NextResponse.json({ error: "Results unavailable" }, { status: 503 });
+    error.headers.set("Cache-Control", "no-store");
+    error.headers.set("Access-Control-Allow-Origin", "*");
+    return error;
   }
 }
 

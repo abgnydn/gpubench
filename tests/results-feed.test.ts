@@ -270,17 +270,16 @@ describe("results feed read budget", () => {
     expect(queryLog.filter((q) => isFullScan(q.text)).length).toBe(1);
   });
 
-  it("default error fallback is not cached (legacy contract preserved)", async () => {
+  it("default read failure returns truthful 503 error and is not cached", async () => {
     const { GET } = await import("@/app/api/results/route");
     fakeCache.reset();
     setFailSelect(true);
     const res = await GET(new Request("http://test/api/results"));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Cache-Control")).toContain("no-store");
     const body = await res.json();
-    expect(body.total).toBe(0);
-    expect(body.averages).toEqual({});
-    expect(body.topGpus).toEqual([]);
-    expect(body.recent).toEqual([]);
+    expect(body.error).toBe("Results unavailable");
+    expect(body.total).toBeUndefined(); // no fake empty success
     expect(fakeCache.puts).toBe(0);
     setFailSelect(false);
   });
@@ -376,15 +375,16 @@ describe("results feed read budget", () => {
     expect((await post.json()).ok).toBe(true);
   });
 
-  it("recent=1 error does not fabricate total:0 (preserves last-good client value)", async () => {
+  it("recent=1 error is a truthful 503 (no fake total:0; client keeps last-good values)", async () => {
     const { GET } = await import("@/app/api/results/route");
     fakeCache.reset();
     setFailSelect(true);
     const res = await GET(new Request("http://test/api/results?recent=1"));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Cache-Control")).toContain("no-store");
     const body = await res.json();
+    expect(body.error).toBe("Results unavailable");
     expect(body.total).toBeUndefined(); // no lying zero
-    expect(body.recent).toEqual([]);
     expect(fakeCache.puts).toBe(0);
     setFailSelect(false);
   });
