@@ -31,30 +31,52 @@ interface RecentRunsProps {
   className?: string;
 }
 
-export function RecentRuns({ apiUrl = "/api/results", className = "" }: RecentRunsProps) {
+export function RecentRuns({ apiUrl = "/api/results?recent=1", className = "" }: RecentRunsProps) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [total, setTotal] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    let interval: ReturnType<typeof setInterval> | null = null;
+
     const fetchRuns = async () => {
       try {
-        const res = await fetch(apiUrl, { cache: "no-store" });
+        const res = await fetch(apiUrl);
         if (!res.ok) return;
         const json = await res.json();
-        if (!cancelled && Array.isArray(json.recent)) {
-          setRuns(json.recent.slice(0, 10));
-          setTotal(json.total ?? 0);
-        }
+        if (cancelled) return;
+        const hasTotal = typeof json.total === "number";
+        const nextRuns = Array.isArray(json.recent) ? (json.recent.slice(0, 10) as Run[]) : null;
+        // Ignore error-shaped payloads (no total, no runs) so last good values stay visible.
+        if (!hasTotal && (!nextRuns || nextRuns.length === 0)) return;
+        if (nextRuns) setRuns(nextRuns);
+        if (hasTotal) setTotal(json.total);
       } catch {
         /* silent */
       }
     };
-    fetchRuns();
-    const interval = setInterval(fetchRuns, 30_000);
+
+    const start = () => {
+      if (interval) return;
+      void fetchRuns();
+      interval = setInterval(() => { void fetchRuns(); }, 30_000);
+    };
+    const stop = () => {
+      if (interval === null) return;
+      clearInterval(interval);
+      interval = null;
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") stop();
+      else start(); // immediate fetch on resume
+    };
+
+    if (document.visibilityState !== "hidden") start();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [apiUrl]);
 

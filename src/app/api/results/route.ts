@@ -6,6 +6,137 @@ const isRateLimited = createRateLimiter(10);
 
 const BENCH_KEYS = ["rastrigin", "nbody", "acrobot", "mountaincar", "cartpole", "montecarlo"] as const;
 
+type SummaryPayload = {
+  total: number;
+  averages: Record<string, number | null>;
+  topGpus: Array<{ gpu_name: unknown; gpu_vendor: unknown; gpu_arch: unknown; runs: number; avg_score: number | null }>;
+  recent: Record<string, unknown>[];
+};
+
+// Fixed canonical key (no user input) so cache entries are bounded per data center.
+const SUMMARY_CACHE_URL = "https://gpubench.dev/api/results?__summary=1";
+const SUMMARY_TTL_S = 60;
+
+function getDefaultCache(): Cache | null {
+  try {
+    return (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function isSummaryPayload(v: unknown): v is SummaryPayload {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return typeof o["total"] === "number" && Array.isArray(o["recent"]) && Array.isArray(o["topGpus"]) && typeof o["averages"] === "object" && o["averages"] !== null;
+}
+
+async function readSummaryCache(): Promise<SummaryPayload | null> {
+  try {
+    const cache = getDefaultCache();
+    if (!cache) return null;
+    const hit = await cache.match(new Request(SUMMARY_CACHE_URL));
+    if (!hit) return null;
+    const parsed: unknown = await hit.json();
+    return isSummaryPayload(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSummaryCache(payload: SummaryPayload): Promise<void> {
+  try {
+    const cache = getDefaultCache();
+    if (!cache) return;
+    // Cache API put/match does not support stale-while-revalidate; use s-maxage only.
+    const res = new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": `public, max-age=${SUMMARY_TTL_S}`,
+      },
+    });
+    await cache.put(new Request(SUMMARY_CACHE_URL), res);
+  } catch {
+    // Cache write failure must not break the response.
+  }
+}
+
+async function computeSummary(): Promise<SummaryPayload> {
+  // Aggregations use MEDIAN, not mean. Means in this dataset are
+  // right-skewed by a long tail of high-end devices (e.g., Acrobot mean
+  // 105 vs median 40 — 2.6× skew). Medians describe the typical device
+  // experience. JSON field names retain the `avg_` prefix for back-compat
+  // with the frontend; rename pending. D1/SQLite has no percentile_cont,
+  // so medians are computed in JS from one scan (dataset is ~1k rows).
+  const allRuns = await sql`
+    SELECT gpu_name, gpu_vendor, gpu_arch, score,
+           rastrigin_gps, nbody_gps, acrobot_gps, mountaincar_gps, cartpole_gps, montecarlo_gps
+    FROM benchmark_runs
+  `;
+  const runs = allRuns.rows;
+  const total = runs.length;
+
+  const medOf = (col: string, digits: number) =>
+    roundTo(median(runs.map((r) => r[col])), digits);
+
+  const averages = {
+    avg_rastrigin: medOf("rastrigin_gps", 1),
+    avg_nbody: medOf("nbody_gps", 1),
+    avg_acrobot: medOf("acrobot_gps", 1),
+    avg_mountaincar: medOf("mountaincar_gps", 1),
+    avg_cartpole: medOf("cartpole_gps", 1),
+    avg_montecarlo: medOf("montecarlo_gps", 1),
+    avg_score: medOf("score", 0),
+  };
+
+  const gpuGroups = new Map<string, { gpu_name: unknown; gpu_vendor: unknown; gpu_arch: unknown; scores: unknown[] }>();
+  for (const r of runs) {
+    const key = `${r["gpu_name"]}|${r["gpu_vendor"]}|${r["gpu_arch"]}`;
+    let g = gpuGroups.get(key);
+    if (!g) {
+      g = { gpu_name: r["gpu_name"], gpu_vendor: r["gpu_vendor"], gpu_arch: r["gpu_arch"], scores: [] };
+      gpuGroups.set(key, g);
+    }
+    g.scores.push(r["score"]);
+  }
+  const topGpus = [...gpuGroups.values()]
+    .map((g) => ({
+      gpu_name: g.gpu_name,
+      gpu_vendor: g.gpu_vendor,
+      gpu_arch: g.gpu_arch,
+      runs: g.scores.length,
+      avg_score: roundTo(median(g.scores), 0),
+    }))
+    .sort((a, b) => (b.avg_score ?? 0) - (a.avg_score ?? 0))
+    .slice(0, 10);
+
+  const recentResult = await sql`
+    SELECT gpu_name, score, browser, os, backend, is_mobile, created_at
+    FROM benchmark_runs
+    ORDER BY created_at DESC
+    LIMIT 20
+  `;
+
+  return { total, averages, topGpus, recent: recentResult.rows };
+}
+
+async function getSummary(): Promise<SummaryPayload> {
+  const cached = await readSummaryCache();
+  if (cached) return cached;
+  const summary = await computeSummary();
+  // Only cache successful computations (computeSummary throws on DB error).
+  await writeSummaryCache(summary);
+  return summary;
+}
+
+function jsonResponse(body: unknown, maxAge = SUMMARY_TTL_S): NextResponse {
+  const response = NextResponse.json(body);
+  response.headers.set("Cache-Control", `public, s-maxage=${maxAge}, stale-while-revalidate=120`);
+  response.headers.set("Access-Control-Allow-Origin", "*");
+  return response;
+}
+
 export async function POST(request: Request) {
   try {
     if (isRateLimited(getClientIp(request))) {
@@ -136,73 +267,27 @@ export async function GET(request: Request) {
       return response;
     }
 
-    // Aggregations use MEDIAN, not mean. Means in this dataset are
-    // right-skewed by a long tail of high-end devices (e.g., Acrobot mean
-    // 105 vs median 40 — 2.6× skew). Medians describe the typical device
-    // experience. JSON field names retain the `avg_` prefix for back-compat
-    // with the frontend; rename pending. D1/SQLite has no percentile_cont,
-    // so medians are computed in JS from one scan (dataset is ~1k rows).
-    const allRuns = await sql`
-      SELECT gpu_name, gpu_vendor, gpu_arch, score,
-             rastrigin_gps, nbody_gps, acrobot_gps, mountaincar_gps, cartpole_gps, montecarlo_gps
-      FROM benchmark_runs
-    `;
-    const runs = allRuns.rows;
-    const total = runs.length;
+    const recentOnly = searchParams.get("recent") === "1";
+    const summary = await getSummary();
 
-    const medOf = (col: string, digits: number) =>
-      roundTo(median(runs.map((r) => r[col])), digits);
-
-    const averages = {
-      avg_rastrigin: medOf("rastrigin_gps", 1),
-      avg_nbody: medOf("nbody_gps", 1),
-      avg_acrobot: medOf("acrobot_gps", 1),
-      avg_mountaincar: medOf("mountaincar_gps", 1),
-      avg_cartpole: medOf("cartpole_gps", 1),
-      avg_montecarlo: medOf("montecarlo_gps", 1),
-      avg_score: medOf("score", 0),
-    };
-
-    const gpuGroups = new Map<string, { gpu_name: unknown; gpu_vendor: unknown; gpu_arch: unknown; scores: unknown[] }>();
-    for (const r of runs) {
-      const key = `${r["gpu_name"]}|${r["gpu_vendor"]}|${r["gpu_arch"]}`;
-      let g = gpuGroups.get(key);
-      if (!g) {
-        g = { gpu_name: r["gpu_name"], gpu_vendor: r["gpu_vendor"], gpu_arch: r["gpu_arch"], scores: [] };
-        gpuGroups.set(key, g);
-      }
-      g.scores.push(r["score"]);
+    if (recentOnly) {
+      // Lightweight feed: total + recent only. The full summary is served from
+      // Cache API (bounded TTL, per data center) so polls do not trigger a full
+      // table scan or COUNT(*) on every request.
+      return jsonResponse({
+        total: summary.total,
+        recent: summary.recent.slice(0, 10),
+      });
     }
-    const topGpus = [...gpuGroups.values()]
-      .map((g) => ({
-        gpu_name: g.gpu_name,
-        gpu_vendor: g.gpu_vendor,
-        gpu_arch: g.gpu_arch,
-        runs: g.scores.length,
-        avg_score: roundTo(median(g.scores), 0),
-      }))
-      .sort((a, b) => (b.avg_score ?? 0) - (a.avg_score ?? 0))
-      .slice(0, 10);
 
-    const recentResult = await sql`
-      SELECT gpu_name, score, browser, os, backend, is_mobile, created_at
-      FROM benchmark_runs
-      ORDER BY created_at DESC
-      LIMIT 20
-    `;
-
-    const response = NextResponse.json({
-      total,
-      averages,
-      topGpus,
-      recent: recentResult.rows,
-    });
-
-    response.headers.set("Cache-Control", "public, s-maxage=30, stale-while-revalidate=60");
-    response.headers.set("Access-Control-Allow-Origin", "*");
-    return response;
+    return jsonResponse(summary);
   } catch (err) {
     console.error("[api/results] GET failed:", err);
+    const recentOnly = new URL(request.url).searchParams.get("recent") === "1";
+    if (recentOnly) {
+      // New feed endpoint: do not fabricate total:0 (would overwrite a real count).
+      return NextResponse.json({ recent: [] });
+    }
     return NextResponse.json({ total: 0, averages: {}, topGpus: [], recent: [] });
   }
 }
