@@ -1,6 +1,6 @@
 import { sql } from "@/lib/db";
 import { NextResponse } from "next/server";
-import { bool, createRateLimiter, getClientIp, median, num, parseUA, roundTo, str, timingStatsPlausible } from "@/lib/api-utils";
+import { bool, createRateLimiter, getClientIp, median, num, parsePagination, parseUA, roundTo, str, timingStatsPlausible } from "@/lib/api-utils";
 import { BENCH_PROTOCOL_VERSION } from "@/lib/benchmark-runner";
 
 const isRateLimited = createRateLimiter(10);
@@ -280,9 +280,12 @@ export async function GET(request: Request) {
     const all = searchParams.get("all") === "true";
 
     if (all) {
-      const page = Math.max(1, Number(searchParams.get("page") ?? 1));
       const limit = 100;
-      const offset = (page - 1) * limit;
+      const pagination = parsePagination(searchParams.get("page"), limit);
+      if (!pagination) {
+        return NextResponse.json({ error: "Invalid page" }, { status: 400 });
+      }
+      const { page, offset } = pagination;
 
       const ALLOWED_SORT = new Set([
         "created_at", "score", "gpu_name", "gpu_vendor",
