@@ -22,7 +22,7 @@ export default function PrivacyPage() {
         <div className="mb-12">
           <h1 className="text-3xl font-bold tracking-tight mb-3">Privacy Policy</h1>
           <p className="text-bench-muted">
-            Short version: we collect and publicly list anonymous benchmark/device stats. No accounts, names, emails, or cookies. That&apos;s it.
+            Short version: we store benchmark/device data with no account, name, email, or source IP attached, and list each benchmark row publicly. That&apos;s it.
           </p>
         </div>
 
@@ -43,6 +43,7 @@ export default function PrivacyPage() {
                 </p>
                 <div className="space-y-2">
                   {[
+                    "A random row UUID and timestamp",
                     "GPU adapter name, vendor, and architecture",
                     "WebGPU device limits (buffer size, workgroup size, max invocations)",
                     "GPU backend (Metal, Vulkan, D3D12)",
@@ -60,6 +61,9 @@ export default function PrivacyPage() {
                     </div>
                   ))}
                 </div>
+                <p className="text-xs text-bench-muted/60 leading-relaxed mt-3">
+                  These are device/browser metadata fields and may be identifying when combined.
+                </p>
               </div>
             </div>
           </section>
@@ -77,8 +81,8 @@ export default function PrivacyPage() {
                 <div className="space-y-2">
                   {[
                     "Account names, email addresses, or other direct identifiers",
-                    "IP addresses stored with benchmark results (the server reads your IP transiently in memory to rate-limit submissions; we do not log or store it with results)",
-                    "Cookies or tracking pixels set by the benchmark",
+                    "Source IP address attached to stored benchmark rows (the app reads your request IP in memory for rate limiting; provider-level logging and retention are not verified by app source)",
+                    "Cookies set by our benchmark code",
                     "Location data",
                     "Browsing history or data from other tabs",
                   ].map((item) => (
@@ -108,8 +112,9 @@ export default function PrivacyPage() {
                   real-world hardware. We may publish aggregate statistics (e.g. &ldquo;median
                   throughput on M2 Macs is X gen/s&rdquo;) in research papers or public reports.
                   Individual benchmark rows are public: GPU info, throughput, browser/OS, device
-                  flags, and timestamp are listed in the results table and public API. A row is not
-                  linked to an account, name, email, or stored IP address.
+                  flags, and timestamp are listed in the results table and public API. Stored rows
+                  have no account, name, email, or source IP attached; the row UUID is a random
+                  identifier, not a user account id.
                 </p>
               </div>
             </div>
@@ -128,9 +133,10 @@ export default function PrivacyPage() {
                 <p className="text-sm text-bench-muted leading-relaxed">
                   The benchmark shaders run entirely on your GPU inside your browser. No computation
                   is offloaded to our servers. Only the final results (throughput numbers and hardware
-                  info) are transmitted after the benchmarks complete. We use Vercel Web Analytics
-                  for aggregate page views and referrers; it is not linked to benchmark submissions.
-                  The benchmark does not set cookies.
+                  info) are transmitted after the benchmarks complete. The app layout includes
+                  Vercel&apos;s Web Analytics component, intended for aggregate page views/referrers.
+                  This deployment runs on Cloudflare; what the provider actually collects, and
+                  provider logging/retention/cookie behavior, are not verified by app source.
                 </p>
               </div>
             </div>
@@ -147,9 +153,10 @@ export default function PrivacyPage() {
               <div>
                 <h2 className="text-base font-semibold text-bench-text mb-2">Data retention</h2>
                 <p className="text-sm text-bench-muted leading-relaxed">
-                  Benchmark results are stored indefinitely as public anonymous records. Because a run
-                  contains no account, name, email, or stored IP address, there is no personal
-                  identifier attached to locate or delete a specific row.
+                  Benchmark rows are stored with a random UUID and listed publicly. App source has no
+                  per-user deletion endpoint and no account/name/email/source IP columns on benchmark
+                  rows; database retention and provider logs are operator/provider concerns, not
+                  defined by this application source.
                 </p>
               </div>
             </div>

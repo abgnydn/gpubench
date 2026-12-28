@@ -41,14 +41,22 @@ describe("privacy copy matches stored telemetry", () => {
     expect(text).toMatch(/public/i);
     expect(text).toMatch(/results table|public API/i);
     expect(text).not.toMatch(/never published/i);
-    // IP rate limiting is described accurately; no absolute "not logged" claim.
-    expect(text).toMatch(/transiently/i);
-    expect(text).toMatch(/rate-?limit/i);
-    expect(text).toMatch(/not log or store/i);
+    // IP rate limiting described from app code; provider behavior marked unverified.
+    expect(text).toMatch(/source IP/i);
+    expect(text).toMatch(/rate[ -]?limit/i);
+    expect(text).toMatch(/not verified by app source/i);
     expect(text).not.toMatch(/IP addresses \(not logged\)/i);
-    // No broad absolute privacy guarantee.
+    // No broad absolute privacy/provider/deletion guarantees.
     expect(text).not.toMatch(/Nothing personal/i);
+    expect(text).not.toMatch(/anonymous/i);
     expect(text).not.toMatch(/No cookies or personal data are collected/i);
+    expect(text).not.toMatch(/not logged/i);
+    expect(text).not.toMatch(/never published/i);
+    expect(text).not.toMatch(/cannot be identified or deleted/i);
+    // Device metadata combination caveat and UUID reality are disclosed.
+    expect(text).toMatch(/identifying when combined/i);
+    expect(text).toMatch(/random (row )?UUID/i);
+    expect(text).not.toMatch(/No data is hidden.*never/i);
   });
 
   it("home consent discloses public submission, stored device fields, transient IP rate limit", async () => {
@@ -60,8 +68,10 @@ describe("privacy copy matches stored telemetry", () => {
     expect(text).toMatch(/public results table/i);
     expect(text).toMatch(/browser\/OS/i);
     expect(text).toMatch(/screen size/i);
-    expect(text).toMatch(/transiently for rate limiting/i);
-    expect(text).toMatch(/not stored with results/i);
+    expect(text).toMatch(/source IP/i);
+    expect(text).toMatch(/rate limiting/i);
+    expect(text).toMatch(/not verified by app source/i);
     expect(text).not.toMatch(/No personal information is collected/i);
+    expect(text).not.toMatch(/anonymous/i);
   });
 });

@@ -382,9 +382,10 @@ export default function HomePage() {
             )}
           </button>
           <p className="text-[11px] text-bench-muted/60 text-center leading-relaxed">
-            By clicking Run, anonymous device and benchmark data (GPU model, browser/OS, screen size,
-            scores) is saved to the public results table. No account, name, email, or cookie is
-            collected. Your IP is used transiently for rate limiting and is not stored with results.{" "}
+            By clicking Run, device and benchmark data (GPU model, browser/OS, screen size, scores) is
+            saved to the public results table. No account, name, email, or source IP is attached to
+            the stored row. The app reads your IP in memory for rate limiting; provider logging,
+            retention, and cookies are not verified by app source.{" "}
             <a href="/privacy" className="text-bench-accent/60 hover:text-bench-accent transition">
               Privacy policy
             </a>
@@ -452,7 +453,7 @@ export default function HomePage() {
             </div>
           </div>
           <p className="text-xs text-bench-muted/50 text-center mt-6">
-            All computation runs locally on your GPU. Only anonymous hardware stats are collected.
+            All computation runs locally on your GPU. Only hardware and benchmark stats are collected.
           </p>
         </div>
       </footer>
