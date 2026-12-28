@@ -382,8 +382,9 @@ export default function HomePage() {
             )}
           </button>
           <p className="text-[11px] text-bench-muted/60 text-center leading-relaxed">
-            By clicking Run, your GPU model and benchmark results are saved anonymously.
-            No personal information is collected.{" "}
+            By clicking Run, anonymous device and benchmark data (GPU model, browser/OS, screen size,
+            scores) is saved to the public results table. No account, name, email, or cookie is
+            collected. Your IP is used transiently for rate limiting and is not stored with results.{" "}
             <a href="/privacy" className="text-bench-accent/60 hover:text-bench-accent transition">
               Privacy policy
             </a>

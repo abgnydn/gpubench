@@ -22,7 +22,7 @@ export default function PrivacyPage() {
         <div className="mb-12">
           <h1 className="text-3xl font-bold tracking-tight mb-3">Privacy Policy</h1>
           <p className="text-bench-muted">
-            Short version: we collect anonymous GPU stats. Nothing personal. That&apos;s it.
+            Short version: we collect and publicly list anonymous benchmark/device stats. No accounts, names, emails, or cookies. That&apos;s it.
           </p>
         </div>
 
@@ -76,9 +76,9 @@ export default function PrivacyPage() {
                 <h2 className="text-base font-semibold text-bench-text mb-2">What we do NOT collect</h2>
                 <div className="space-y-2">
                   {[
-                    "Names, emails, or any personal identifiers",
-                    "IP addresses (not logged)",
-                    "Cookies or tracking pixels",
+                    "Account names, email addresses, or other direct identifiers",
+                    "IP addresses stored with benchmark results (the server reads your IP transiently in memory to rate-limit submissions; we do not log or store it with results)",
+                    "Cookies or tracking pixels set by the benchmark",
                     "Location data",
                     "Browsing history or data from other tabs",
                   ].map((item) => (
@@ -107,7 +107,9 @@ export default function PrivacyPage() {
                   Collected data builds an aggregate picture of WebGPU compute performance across
                   real-world hardware. We may publish aggregate statistics (e.g. &ldquo;median
                   throughput on M2 Macs is X gen/s&rdquo;) in research papers or public reports.
-                  Individual benchmark submissions are never published or shared.
+                  Individual benchmark rows are public: GPU info, throughput, browser/OS, device
+                  flags, and timestamp are listed in the results table and public API. A row is not
+                  linked to an account, name, email, or stored IP address.
                 </p>
               </div>
             </div>
@@ -127,7 +129,8 @@ export default function PrivacyPage() {
                   The benchmark shaders run entirely on your GPU inside your browser. No computation
                   is offloaded to our servers. Only the final results (throughput numbers and hardware
                   info) are transmitted after the benchmarks complete. We use Vercel Web Analytics
-                  to count page views and referrers. No cookies or personal data are collected.
+                  for aggregate page views and referrers; it is not linked to benchmark submissions.
+                  The benchmark does not set cookies.
                 </p>
               </div>
             </div>
@@ -144,8 +147,9 @@ export default function PrivacyPage() {
               <div>
                 <h2 className="text-base font-semibold text-bench-text mb-2">Data retention</h2>
                 <p className="text-sm text-bench-muted leading-relaxed">
-                  Benchmark results are stored indefinitely as anonymous records. Because no personal
-                  information is attached, individual records cannot be identified or deleted.
+                  Benchmark results are stored indefinitely as public anonymous records. Because a run
+                  contains no account, name, email, or stored IP address, there is no personal
+                  identifier attached to locate or delete a specific row.
                 </p>
               </div>
             </div>
@@ -157,7 +161,7 @@ export default function PrivacyPage() {
 
         {/* Footer */}
         <div className="mt-16 pt-8 border-t border-bench-border/50 flex items-center justify-between">
-          <p className="text-xs text-bench-muted/50">Last updated: March 2026</p>
+          <p className="text-xs text-bench-muted/50">Last updated: December 2026</p>
           <a href={LINKS.repo} className="text-xs text-bench-accent/60 hover:text-bench-accent transition">
             Questions? GitHub &rarr;
           </a>
