@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BENCH_PROTOCOL_VERSION } from "@/lib/benchmark-runner";
+import { aggregateProtocolLabel, protocolBadge } from "@/lib/protocol-labels";
 
 interface Run {
   gpu_name: string;
@@ -9,6 +11,7 @@ interface Run {
   os: string;
   is_mobile: boolean;
   created_at: string;
+  bench_version?: number | null;
 }
 
 function timeAgo(dateStr: string): string {
@@ -31,30 +34,56 @@ interface RecentRunsProps {
   className?: string;
 }
 
-export function RecentRuns({ apiUrl = "/api/results", className = "" }: RecentRunsProps) {
+export function RecentRuns({ apiUrl = "/api/results?recent=1", className = "" }: RecentRunsProps) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [total, setTotal] = useState(0);
+  const [aggregatedProtocols, setAggregatedProtocols] = useState<number[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    let interval: ReturnType<typeof setInterval> | null = null;
+
     const fetchRuns = async () => {
       try {
-        const res = await fetch(apiUrl, { cache: "no-store" });
+        const res = await fetch(apiUrl);
         if (!res.ok) return;
         const json = await res.json();
-        if (!cancelled && Array.isArray(json.recent)) {
-          setRuns(json.recent.slice(0, 10));
-          setTotal(json.total ?? 0);
+        if (cancelled) return;
+        const hasTotal = typeof json.total === "number";
+        const nextRuns = Array.isArray(json.recent) ? (json.recent.slice(0, 10) as Run[]) : null;
+        // Ignore error-shaped payloads (no total, no runs) so last good values stay visible.
+        if (!hasTotal && (!nextRuns || nextRuns.length === 0)) return;
+        if (nextRuns) setRuns(nextRuns);
+        if (hasTotal) setTotal(json.total);
+        if (Array.isArray(json.aggregatedProtocols)) {
+          setAggregatedProtocols(json.aggregatedProtocols.filter((v: unknown): v is number => typeof v === "number"));
         }
       } catch {
         /* silent */
       }
     };
-    fetchRuns();
-    const interval = setInterval(fetchRuns, 30_000);
+
+    const start = () => {
+      if (interval) return;
+      void fetchRuns();
+      interval = setInterval(() => { void fetchRuns(); }, 30_000);
+    };
+    const stop = () => {
+      if (interval === null) return;
+      clearInterval(interval);
+      interval = null;
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") stop();
+      else start(); // immediate fetch on resume
+    };
+
+    if (document.visibilityState !== "hidden") start();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [apiUrl]);
 
@@ -68,6 +97,13 @@ export function RecentRuns({ apiUrl = "/api/results", className = "" }: RecentRu
           <h3 className="text-xs font-medium text-bench-muted uppercase tracking-widest">
             Recent Runs
           </h3>
+          <a
+            href="/why#benchmark-protocol"
+            className="text-[10px] text-bench-muted/60 hover:text-bench-accent underline"
+            aria-label="About benchmark protocol versions and comparability"
+          >
+            v{BENCH_PROTOCOL_VERSION} protocol
+          </a>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-[10px] text-bench-muted/60">
@@ -81,6 +117,11 @@ export function RecentRuns({ apiUrl = "/api/results", className = "" }: RecentRu
           </a>
         </div>
       </div>
+      <p className="text-[10px] text-bench-muted/60 mb-2" data-testid="aggregate-protocol-label">
+        {aggregatedProtocols === null
+          ? "Aggregate protocol: unknown"
+          : aggregateProtocolLabel(aggregatedProtocols, BENCH_PROTOCOL_VERSION)}
+      </p>
       <div className="rounded-lg border border-bench-border overflow-hidden">
         {runs.map((run, i) => (
           <div
@@ -92,7 +133,19 @@ export function RecentRuns({ apiUrl = "/api/results", className = "" }: RecentRu
             <span className="text-bench-text font-medium truncate min-w-0 flex-1">
               {run.gpu_name}
             </span>
-            <span className="text-bench-accent font-bold tabular-nums w-12 text-right">
+            {(() => {
+              const badge = protocolBadge(run.bench_version, BENCH_PROTOCOL_VERSION);
+              return (
+                <span
+                  className={`text-[9px] px-1.5 py-0.5 rounded ${badge.current ? "bg-bench-green/10 text-bench-green" : badge.known ? "bg-bench-yellow/10 text-bench-yellow" : "bg-bench-border/30 text-bench-muted"}`}
+                  title={badge.ariaLabel}
+                  aria-label={badge.ariaLabel}
+                >
+                  {badge.text}
+                </span>
+              );
+            })()}
+            <span className="text-bench-accent font-bold tabular-nums w-20 text-right">
               {Math.round(run.score).toLocaleString()}
             </span>
             <span className="text-bench-muted/60 w-16 truncate hidden sm:block">

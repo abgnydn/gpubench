@@ -118,3 +118,22 @@ export function timingStatsPlausible(stats: {
   }
   return true;
 }
+
+
+/** Parse `?page=` for paginated list endpoints. Only positive decimal
+ *  integers whose offset stays a safe integer are accepted; missing page
+ *  defaults to 1. Returns null for invalid input (caller responds 400),
+ *  preventing NaN/Infinity/fractional/overflow offsets from reaching D1. */
+export function parsePagination(
+  rawPage: string | null,
+  limit: number,
+): { page: number; offset: number } | null {
+  if (!Number.isSafeInteger(limit) || limit < 1) return null;
+  if (rawPage === null) return { page: 1, offset: 0 };
+  if (!/^\d+$/.test(rawPage)) return null;
+  const page = Number(rawPage);
+  if (!Number.isSafeInteger(page) || page < 1) return null;
+  const offset = (page - 1) * limit;
+  if (!Number.isSafeInteger(offset)) return null;
+  return { page, offset };
+}

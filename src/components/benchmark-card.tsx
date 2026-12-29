@@ -1,13 +1,15 @@
 "use client";
 
 interface BenchmarkResult {
-  throughput: number;
+  throughput: number | null;
   meanTime: number;
   minTime: number;
   maxTime: number;
   stdDev: number;
-  batchedThroughput?: number;
+  batchedThroughput?: number | null;
   batchedMeanTime?: number;
+  valid?: boolean;
+  invalidReason?: string;
 }
 
 interface BenchmarkCardProps {
@@ -84,10 +86,10 @@ export function BenchmarkCard({ name, description, icon, status, progress, resul
           <div className="mt-4 pt-4 border-t border-bench-border/50">
             <div className="flex items-baseline gap-2 mb-3">
               <span className="text-3xl font-bold bg-gradient-to-r from-bench-green to-emerald-300 bg-clip-text text-transparent">
-                {result.throughput.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                {result.throughput != null ? result.throughput.toLocaleString(undefined, { maximumFractionDigits: 0 }) : "Inconclusive"}
               </span>
-              <span className="text-sm text-bench-muted">gen/s</span>
-              {result.batchedThroughput !== undefined && (
+              <span className="text-sm text-bench-muted">{result.throughput != null ? "gen/s" : (result.invalidReason ?? "invalid")}</span>
+              {result.batchedThroughput != null && (
                 <span className="text-xs text-bench-muted/70 ml-2">
                   {result.batchedThroughput.toLocaleString(undefined, { maximumFractionDigits: 0 })} gen/s batched
                 </span>

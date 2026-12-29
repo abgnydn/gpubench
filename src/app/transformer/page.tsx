@@ -247,7 +247,9 @@ export default function TransformerPage() {
             ) : status === "done" ? `Run Again (${results.length} results)` : "Run Full Sweep"}
           </button>
           <p className="text-[11px] text-bench-muted/60 text-center">
-            By clicking Run, anonymous GPU stats and results are saved.{" "}
+            By clicking Run, device and benchmark results are saved to the public results table with no
+            account, name, email, or source IP attached. The app reads your IP in memory for rate limiting;
+            provider logging/retention/cookies are not verified by app source.{" "}
             <a href="/privacy" className="text-bench-accent/60 hover:text-bench-accent transition">Privacy policy</a>
           </p>
         </div>

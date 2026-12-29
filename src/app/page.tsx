@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { BenchmarkCard } from "@/components/benchmark-card";
 import { GpuInfoCard } from "@/components/gpu-info-card";
 import { ResultsSummary } from "@/components/results-summary";
@@ -11,6 +11,7 @@ import { LINKS, SITES } from "@/lib/constants";
 import { PaperCard } from "@/components/paper-card";
 import { TabSwitcher } from "@/components/tab-switcher";
 import { CompanionProjects } from "@/components/companion-projects";
+import { submitRun } from "@/lib/submission";
 
 type BenchStatus = "idle" | "warmup" | "running" | "done";
 
@@ -104,8 +105,22 @@ export default function HomePage() {
   const [gpuInfo, setGpuInfo] = useState<GpuInfo | null>(null);
   const [gpuLoading, setGpuLoading] = useState(true);
   const [running, setRunning] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [submission, setSubmission] = useState<
+    | { status: "idle" }
+    | { status: "pending" }
+    | { status: "submitted" }
+    | { status: "rejected"; message: string }
+    | { status: "uncertain"; message: string }
+  >({ status: "idle" });
+  const runIdRef = useRef(0);
+  const attemptedRunRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   const [benchStates, setBenchStates] = useState<Record<string, BenchState>>(idleStates);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     const detect = async () => {
@@ -125,7 +140,11 @@ export default function HomePage() {
   const runBenchmarks = useCallback(async () => {
     if (running || !gpuInfo?.supported) return;
     setRunning(true);
-    setSubmitted(false);
+    // New run generation: resets submission status and makes any still-pending
+    // response from a previous run stale (ignored when it resolves).
+    runIdRef.current += 1;
+    attemptedRunRef.current = null;
+    setSubmission({ status: "idle" });
 
     // Reset ALL benchmarks (a hand-written literal here once omitted cartpole,
     // which let a stale result leak into a re-run's submission).
@@ -195,10 +214,10 @@ export default function HomePage() {
     .filter((s): s is BenchState & { result: BenchmarkResult } => s.status === "done" && !!s.result)
     .map((s) => s.result);
 
-  // Auto-submit results when all benchmarks complete
+  // Auto-submit results when all benchmarks complete (once per run; never
+  // automatically retried after rejection/uncertain outcome).
   useEffect(() => {
-    if (!allDone || submitted || completedResults.length === 0 || !gpuInfo?.supported) return;
-    setSubmitted(true);
+    if (!allDone || submission.status !== "idle" || completedResults.length === 0 || !gpuInfo?.supported) return;
 
     const find = (name: string) => completedResults.find((r) => r.name === name);
     const rastrigin = find("Rastrigin");
@@ -208,19 +227,24 @@ export default function HomePage() {
     const cartpole = find("CartPole-v1");
     const montecarlo = find("Monte Carlo Pi");
 
+    const validResults = completedResults.filter((r) => r.valid !== false && typeof r.throughput === "number" && (r.throughput as number) > 0);
+    if (validResults.length === 0) return; // inconclusive run: do not submit corrupted score
+    const attemptRunId = runIdRef.current;
+    // Synchronous per-run guard: prevents double effect invocation (e.g. React
+    // StrictMode) from issuing a second POST before state re-renders.
+    if (attemptedRunRef.current === attemptRunId) return;
+    attemptedRunRef.current = attemptRunId;
+    setSubmission({ status: "pending" });
     const geoMean = Math.round(
       Math.pow(
-        completedResults.reduce((acc, r) => acc * Math.max(r.throughput, 1), 1),
-        1 / completedResults.length
+        validResults.reduce((acc, r) => acc * (r.throughput as number), 1),
+        1 / validResults.length
       )
     );
 
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
-    fetch("/api/results", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const payload = {
         gpuName: gpuInfo.adapterName,
         gpuVendor: gpuInfo.vendor,
         gpuArch: gpuInfo.architecture,
@@ -283,9 +307,27 @@ export default function HomePage() {
         montecarloMin: montecarlo?.minTime ?? null,
         montecarloMax: montecarlo?.maxTime ?? null,
         montecarloStd: montecarlo?.stdDev ?? null,
-      }),
-    }).catch(() => { /* silent fail */ });
-  }, [allDone, submitted, completedResults, gpuInfo]);
+    };
+    void (async () => {
+      const outcome = await submitRun(fetch, payload);
+      // Ignore stale responses after unmount or a newer run/reset.
+      if (!mountedRef.current || runIdRef.current !== attemptRunId) return;
+      if (outcome.status === "submitted") {
+        setSubmission({ status: "submitted" });
+      } else if (outcome.status === "rejected") {
+        setSubmission({
+          status: "rejected",
+          message: `Submission rejected (HTTP ${outcome.httpStatus}: ${outcome.error}). Local results kept; not retried automatically.`,
+        });
+      } else {
+        const statusNote = outcome.httpStatus ? ` (HTTP ${outcome.httpStatus})` : "";
+        setSubmission({
+          status: "uncertain",
+          message: `Submission outcome uncertain${statusNote} — delivery not confirmed. Local results kept; no automatic retry to avoid duplicate rows.`,
+        });
+      }
+    })();
+  }, [allDone, submission.status, completedResults, gpuInfo]);
 
   return (
     <div className="min-h-screen">
@@ -379,9 +421,33 @@ export default function HomePage() {
               </>
             )}
           </button>
+          {submission.status !== "idle" && (
+            <p
+              data-testid="submission-status"
+              role="status"
+              aria-live="polite"
+              className={`text-[11px] text-center leading-relaxed ${
+                submission.status === "submitted"
+                  ? "text-bench-green"
+                  : submission.status === "rejected"
+                    ? "text-bench-red"
+                    : submission.status === "uncertain"
+                      ? "text-bench-yellow"
+                      : "text-bench-muted"
+              }`}
+            >
+              {submission.status === "pending"
+                ? "Submitting result…"
+                : submission.status === "submitted"
+                  ? "Saved to the public leaderboard."
+                  : submission.message}
+            </p>
+          )}
           <p className="text-[11px] text-bench-muted/60 text-center leading-relaxed">
-            By clicking Run, your GPU model and benchmark results are saved anonymously.
-            No personal information is collected.{" "}
+            By clicking Run, device and benchmark data (GPU model, browser/OS, screen size, scores) is
+            saved to the public results table. No account, name, email, or source IP is attached to
+            the stored row. The app reads your IP in memory for rate limiting; provider logging,
+            retention, and cookies are not verified by app source.{" "}
             <a href="/privacy" className="text-bench-accent/60 hover:text-bench-accent transition">
               Privacy policy
             </a>
@@ -449,7 +515,7 @@ export default function HomePage() {
             </div>
           </div>
           <p className="text-xs text-bench-muted/50 text-center mt-6">
-            All computation runs locally on your GPU. Only anonymous hardware stats are collected.
+            All computation runs locally on your GPU. Only hardware and benchmark stats are collected.
           </p>
         </div>
       </footer>

@@ -1,6 +1,6 @@
 import { sql } from "@/lib/db";
 import { NextResponse } from "next/server";
-import { createRateLimiter, getClientIp, median, num, parseUA, roundTo, str, truthyFlag } from "@/lib/api-utils";
+import { createRateLimiter, getClientIp, median, num, parsePagination, parseUA, roundTo, str, truthyFlag } from "@/lib/api-utils";
 
 const isRateLimited = createRateLimiter(10);
 
@@ -67,9 +67,12 @@ export async function GET(request: Request) {
     const all = searchParams.get("all") === "true";
 
     if (all) {
-      const page = Math.max(1, Number(searchParams.get("page") ?? 1));
       const limit = 100;
-      const offset = (page - 1) * limit;
+      const pagination = parsePagination(searchParams.get("page"), limit);
+      if (!pagination) {
+        return NextResponse.json({ error: "Invalid page" }, { status: 400 });
+      }
+      const { page, offset } = pagination;
 
       const ALLOWED_SORT = new Set([
         "created_at", "gpu_name", "config", "d_model", "layers",
@@ -184,15 +187,10 @@ export async function GET(request: Request) {
     return response;
   } catch (err) {
     console.error("[api/transformer-results] GET failed:", err);
-    const fallback = NextResponse.json({
-      total: 0,
-      topGpus: [],
-      vendors: [],
-      mobile: { runs: 0, avgTokensPerSec: 0, peakTokensPerSec: 0 },
-      browsers: {},
-    });
-    fallback.headers.set("Access-Control-Allow-Origin", "*");
-    return fallback;
+    const error = NextResponse.json({ error: "Results unavailable" }, { status: 503 });
+    error.headers.set("Cache-Control", "no-store");
+    error.headers.set("Access-Control-Allow-Origin", "*");
+    return error;
   }
 }
 
