@@ -72,7 +72,8 @@ export function mountaincarReference(genomes: Float32Array, gBase: number, steps
     let bestVal = -1e10;
     let action = f32(0);
     for (let a = 0; a < 3; a++) {
-      const val = (genomes[gBase + a * 3] as number) * position + (genomes[gBase + a * 3 + 1] as number) * velocity + (genomes[gBase + a * 3 + 2] as number);
+      // Match WGSL f32 arithmetic order for policy logits.
+      const val = f32(f32(f32(f32(genomes[gBase + a * 3] as number) * position) + f32(f32(genomes[gBase + a * 3 + 1] as number) * velocity)) + f32(genomes[gBase + a * 3 + 2] as number));
       if (val > bestVal) { bestVal = val; action = f32(a - 1); }
     }
     velocity = f32(velocity + f32(f32(action * f32(0.001)) + f32(Math.cos(f32(3 * position)) * f32(-GRAVITY))));
@@ -80,7 +81,9 @@ export function mountaincarReference(genomes: Float32Array, gBase: number, steps
     position = f32(position + velocity);
     position = f32(Math.max(-1.2, Math.min(0.6, position)));
     if (position <= -1.2 && velocity < 0) velocity = f32(0);
-    if (position >= 0.5) { solved = true; reward = f32(reward + f32(steps - t)); }
+    // WGSL shader assigns (overwrites) reward = steps - t on solve; mirror it
+    // so CPU reference validation matches real shader output.
+    if (position >= 0.5) { solved = true; reward = f32(steps - t); }
     reward = f32(reward - 1);
   }
   return reward;
